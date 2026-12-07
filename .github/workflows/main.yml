@@ -50,7 +50,7 @@ jobs:
   # publish fails after the tag, recover with a run dispatched at the tag:
   #   gh workflow run main.yml --ref <tag>
   # A version npm holds already is skipped, so a recovery run is safe.
-  # queue: max keeps every waiting publish; the default replaces a waiting one.
+  # queue: max keeps up to 100 waiting publishes; the default keeps one.
   publish:
     needs: release
     if: >-
