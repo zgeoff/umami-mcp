@@ -14,23 +14,28 @@ jobs:
   # A release takes two pushes to main, through the shared release-please job
   # in zgeoff/tools:
   # - after a fix: or feat: commit lands, release-please opens or updates the
-  #   release PR (version bump and changelog), which waits for a person to
-  #   merge it.
+  #   release PR (version bump and changelog). The job waits up to 15 minutes
+  #   for the PR's checks and merges it when they pass. A PR whose checks
+  #   fail or run longer stays open, and the next push run tries again.
   # - the run of that merge's push tags the merge commit, and the publish job
   #   below publishes it to npm.
   #
-  # With no release App configured, release-please uses GITHUB_TOKEN, so the
-  # release PR gets no pull_request checks; the publish job runs the build and
-  # tests on the release commit before it publishes.
+  # The job merges with the release App's token. With no release App
+  # configured, the release PR waits for a person to merge it.
   release:
     if: github.event_name == 'push'
     permissions:
       contents: write
       pull-requests: write
-    uses: zgeoff/tools/.github/workflows/release-please.yml@46b52f288f7390a7912e1a4ad4241ad918964560 # main
+    uses: zgeoff/tools/.github/workflows/release-please.yml@c0ba1809021da352702df7f5c5949e22b11e15ce # main
     with:
       app-id: ${{ vars.RELEASE_APP_ID }}
-      merge: false
+      # Below 1.0 a breaking change is a minor bump
+      # (release-please-config.json), so no release needs to batch several.
+      merge: true
+      # release-please names the release PR's branch after the package's
+      # component, so the merge step looks for that branch.
+      release-branch: release-please--branches--main--components--umami-mcp
       # The default sync command runs bun, and this repo uses npm.
       # release-please bumps package-lock.json itself, so the release PR needs
       # no repair.
@@ -45,6 +50,7 @@ jobs:
   # publish fails after the tag, recover with a run dispatched at the tag:
   #   gh workflow run main.yml --ref <tag>
   # A version npm holds already is skipped, so a recovery run is safe.
+  # queue: max keeps up to 100 waiting publishes; the default keeps one.
   publish:
     needs: release
     if: >-
@@ -55,6 +61,7 @@ jobs:
     concurrency:
       group: publish
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       # Trusted publishing (OIDC). No npm token exists in this repository.
@@ -107,6 +114,8 @@ jobs:
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # --ignore-scripts keeps prepublishOnly from building dist again, so
+      # the package holds the build that the tests ran against.
       - name: Publish
         if: steps.registry.outputs.publish == 'true'
-        run: npm publish --provenance --access public
+        run: npm publish --provenance --access public --ignore-scripts
